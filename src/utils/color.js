@@ -1,12 +1,13 @@
 /**
  * Parse color string (HEX, RGB, RGBA) to RGB object
  * @param {string} colorString - Color string (hex, rgb, or rgba)
- * @returns {{r: number, g: number, b: number}} RGB object with values 0-255
+ * @returns {{r: number, g: number, b: number, a: number}} RGB object with values 0-255 and alpha 0-1
  */
 export function parseColor(colorString) {
+  if (!colorString) return { r: 255, g: 255, b: 255, a: 0 };
   const color = colorString.trim().toLowerCase();
 
-  // Handle hex colors (#RGB, #RRGGBB)
+  // Handle hex colors (#RGB, #RRGGBB, #RGBA, #RRGGBBAA)
   if (color.startsWith('#')) {
     return parseHex(color);
   }
@@ -17,47 +18,56 @@ export function parseColor(colorString) {
   }
 
   // Default to transparent (return white as fallback)
-  return { r: 255, g: 255, b: 255 };
+  return { r: 255, g: 255, b: 255, a: 1 };
 }
 
 /**
  * Parse hex color string
- * @param {string} hex - Hex color (#RGB or #RRGGBB)
- * @returns {{r: number, g: number, b: number}}
+ * @param {string} hex - Hex color (#RGB, #RRGGBB, #RGBA, #RRGGBBAA)
+ * @returns {{r: number, g: number, b: number, a: number}}
  */
 function parseHex(hex) {
   let h = hex.replace('#', '');
 
-  // Handle short hex (#RGB)
+  // Handle short hex (#RGB) -> #RRGGBB
   if (h.length === 3) {
-    h = h
-      .split('')
-      .map(x => x + x)
-      .join('');
+    h = h.split('').map(x => x + x).join('');
+  }
+  // Handle short hex with alpha (#RGBA) -> #RRGGBBAA
+  else if (h.length === 4) {
+    h = h.split('').map(x => x + x).join('');
   }
 
   const r = parseInt(h.substring(0, 2), 16);
   const g = parseInt(h.substring(2, 4), 16);
   const b = parseInt(h.substring(4, 6), 16);
+  let a = 1;
 
-  return { r, g, b };
+  if (h.length === 8) {
+    a = parseInt(h.substring(6, 8), 16) / 255;
+    a = Math.round(a * 100) / 100; // Round to 2 decimals
+  }
+
+  return { r, g, b, a };
 }
 
 /**
  * Parse RGB/RGBA color string
  * @param {string} rgb - RGB/RGBA color string
- * @returns {{r: number, g: number, b: number}}
+ * @returns {{r: number, g: number, b: number, a: number}}
  */
 function parseRgb(rgb) {
-  const match = rgb.match(/\d+/g);
+  // Match numbers including decimals
+  const match = rgb.match(/(\d+(\.\d+)?|\.\d+)/g);
   if (!match || match.length < 3) {
-    return { r: 255, g: 255, b: 255 };
+    return { r: 255, g: 255, b: 255, a: 1 };
   }
 
   return {
-    r: parseInt(match[0], 10),
-    g: parseInt(match[1], 10),
-    b: parseInt(match[2], 10)
+    r: parseFloat(match[0]),
+    g: parseFloat(match[1]),
+    b: parseFloat(match[2]),
+    a: match.length > 3 ? parseFloat(match[3]) : 1
   };
 }
 
