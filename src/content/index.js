@@ -137,6 +137,11 @@ function scanForContrastIssues() {
   let textNode;
   const drawnRects = new Set();
 
+  // Cache for parent element styles to avoid re-fetching
+  let lastParentElement = null;
+  let lastComputedStyle = null;
+  let lastBgColor = null;
+
   while ((textNode = walker.nextNode())) {
     // Skip empty or whitespace-only nodes
     if (!textNode.textContent.trim()) continue;
@@ -144,14 +149,61 @@ function scanForContrastIssues() {
     const parentElement = textNode.parentElement;
     if (!parentElement) continue;
 
-    // Skip hidden elements
-    if (window.getComputedStyle(parentElement).display === 'none') continue;
-
     const range = document.createRange();
     range.selectNodeContents(textNode);
 
     try {
       const rects = range.getClientRects();
+      if (rects.length === 0) continue;
+
+      let isVisibleInViewport = false;
+      for (const rect of rects) {
+        if (rect.width > 0 && rect.height > 0 && isElementInViewport(rect)) {
+          isVisibleInViewport = true;
+          break;
+        }
+      }
+
+      if (!isVisibleInViewport) continue;
+
+      let computedStyle;
+      let bgColor;
+
+      // Use cached style if parent is same as last iteration
+      if (parentElement === lastParentElement) {
+        if (lastComputedStyle === 'HIDDEN') continue;
+        computedStyle = lastComputedStyle;
+        bgColor = lastBgColor;
+      } else {
+        computedStyle = window.getComputedStyle(parentElement);
+
+        // Check for visibility, opacity, and transparent text
+        // Optimization: parseColor(computedStyle.color).a check helps avoid "empty" blocks
+        if (
+          computedStyle.visibility !== 'visible' ||
+          parseFloat(computedStyle.opacity) < 0.05 ||
+          computedStyle.display === 'none'
+        ) {
+          lastParentElement = parentElement;
+          lastComputedStyle = 'HIDDEN';
+          continue;
+        }
+
+        const fgColor = parseColor(computedStyle.color);
+        if (fgColor.a < 0.05) {
+          lastParentElement = parentElement;
+          lastComputedStyle = 'HIDDEN';
+          continue;
+        }
+
+        bgColor = getEffectiveBackgroundColor(parentElement);
+
+        lastParentElement = parentElement;
+        lastComputedStyle = computedStyle;
+        lastBgColor = bgColor;
+      }
+
+      const fgColor = parseColor(computedStyle.color);
 
       for (const rect of rects) {
         if (rect.width === 0 || rect.height === 0) continue;
@@ -167,10 +219,6 @@ function scanForContrastIssues() {
         const rectKey = `${Math.round(docLeft)}-${Math.round(docTop)}-${Math.round(rect.width)}-${Math.round(rect.height)}`;
         if (drawnRects.has(rectKey)) continue;
         drawnRects.add(rectKey);
-
-        // Get colors
-        const fgColor = parseColor(window.getComputedStyle(parentElement).color);
-        const bgColor = getEffectiveBackgroundColor(parentElement);
 
         // Calculate APCA contrast
         const lc = calculateAPCAContrast(fgColor, bgColor);
